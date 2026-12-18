@@ -1,0 +1,36 @@
+# Stealth Weapon Drops - configuration (TweakXL)
+# Edit this file and restart the game; no recompile needed.
+
+# Verbose per-NPC logging to the redscript log (r6/logs/redscript_rCURRENT.log).
+# Leave true while testing, set false for normal play.
+SWD.Config.debug:
+  $type: Bool
+  $value: true
+
+# Master switch.
+SWD.Config.enabled:
+  $type: Bool
+  $value: true
+
+# Include non-lethal takedowns / knockouts (not only kills).
+SWD.Config.includeNonLethal:
+  $type: Bool
+  $value: true
+
+# Seconds to wait after the NPC goes down before deciding, so vanilla drops,
+# loot generation and quest/boss drops have happened first.
+SWD.Config.resolveDelay:
+  $type: Float
+  $value: 1.0
+
+# A dropped weapon of the same record within this many metres of the body
+# (and dropped within the last few seconds) counts as "already dropped".
+SWD.Config.nearbyDropRadius:
+  $type: Float
+  $value: 6.0
+
+# Character records that must never get a recreated weapon (quest-sensitive NPCs).
+# Example: - Character.some_boss_record
+SWD.Config.denyCharacters:
+  $type: array:String
+  $value: []
