@@ -1,21 +1,28 @@
 # Stealth Weapon Drops (Cyberpunk 2077)
 
-In vanilla, an enemy only drops the weapon it is **holding** when it goes down. If you kill or knock out an unalerted enemy from stealth, it never drew its gun, so there's nothing to loot. One-shot bosses have the same problem.
+In vanilla, an enemy only drops the weapon it is **holding** when it goes down. If you kill or knock out an unalerted enemy from stealth, it never drew its gun, so there's nothing to loot. Bosses you one-shot before they draw have the same problem.
 
-This mod works out the exact weapon that enemy would have drawn and puts it in the **body's loot**.
+This mod checks every downed enemy. If it didn't drop a weapon and has no weapon in its inventory, the mod puts the weapon it *would* have drawn into the body's loot.
 
-- **Exact weapon.** NPC loadouts are deterministic: the game seeds them from the NPC's entity ID. The mod recomputes the loadout with the game's own `AIActionTransactionSystem.CalculateEquipmentItems`, so you get the same weapon the NPC would have drawn.
-- **Covers kills and non-lethal takedowns.**
-- **Only fills the gap vanilla leaves.** It gives nothing when:
-  - the NPC's record has `DropsWeaponOnDeath = false`, because vanilla never drops anything for it;
-  - a weapon was in hand, or vanilla already dropped one;
-  - the same weapon was dropped on the ground next to the body by any path, such as a disarm, a boss script or a quest;
-  - the body already holds that weapon;
-  - the weapon is an iconic you already own.
-- **Never duplicates restricted items.** Weapons tagged quest, cyberware, grenade or fists are never recreated.
+## How it decides
+About a second after an enemy is killed or knocked out, the mod asks two questions.
+
+1. **Did it drop its weapon?** Yes if any of these happened:
+   - vanilla's normal death drop;
+   - the weapon it was holding is now on the ground;
+   - it lost the weapon earlier, because it broke or was dropped.
+2. **Is a weapon in its inventory?** Weapons held in its hands count as inventory.
+
+**If both answers are no,** it recomputes the enemy's loadout. That loadout is deterministic: the game seeds it from the enemy's ID, so it's the same weapon it would have drawn in a fight. The mod adds that weapon to the body.
+
+**It never gives a weapon when:**
+- the enemy's record says it never drops a weapon (`DropsWeaponOnDeath = false`, e.g. civilians);
+- the weapon is a quest, grenade, cyberware or fist item, or hidden from the UI;
+- it's an iconic you already own;
+- the enemy is on the deny list.
 
 ## Requirements
-Install these first, each from Nexus:
+Install these first, each from Nexus.
 
 | Mod | Installs to |
 |---|---|
@@ -24,44 +31,71 @@ Install these first, each from Nexus:
 | [TweakXL](https://www.nexusmods.com/cyberpunk2077/mods/4197) | `red4ext\plugins\TweakXL\` |
 | [Codeware](https://www.nexusmods.com/cyberpunk2077/mods/7780) | `red4ext\plugins\Codeware\` |
 
-ArchiveXL is **not** needed: the mod adds no assets.
+ArchiveXL isn't needed: the mod adds no assets.
 
-## Install
-Unzip `StealthWeaponDrops-<version>.zip` into your `Cyberpunk 2077\` folder, the one that contains `bin\` and `r6\`, or install it with Vortex or MO2. It only adds these folders:
+## Install / uninstall
+Unzip `StealthWeaponDrops-<version>.zip` into your `Cyberpunk 2077\` folder (the one with `bin\` and `r6\`), or install it with Vortex or MO2. It adds only:
 
 ```
 Cyberpunk 2077\
-  r6\scripts\StealthWeaponDrops\   (redscript)
-  r6\tweaks\StealthWeaponDrops\    (TweakXL config)
+  r6\scripts\StealthWeaponDrops\   redscript (compiled by the game at launch)
+  r6\tweaks\StealthWeaponDrops\    config.yaml (TweakXL)
 ```
 
-To uninstall, delete those two folders.
+To uninstall, delete those two folders. The mod writes nothing into your saves.
 
-## Configuration
-Edit `r6\tweaks\StealthWeaponDrops\config.yaml`, then restart the game. No recompile is needed.
+## Settings
+Edit `r6\tweaks\StealthWeaponDrops\config.yaml`, then restart the game.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `SWD.Config.enabled` | true | Master switch |
-| `SWD.Config.debug` | true in test builds, false in releases | Detailed log per NPC, written to `r6\logs\redscript_rCURRENT.log` (lines tagged `[SWD]`) |
-| `SWD.Config.includeNonLethal` | true | Also apply to knockouts |
-| `SWD.Config.resolveDelay` | 1.0 | Seconds to wait so vanilla and quest drops land first |
-| `SWD.Config.nearbyDropRadius` | 6.0 | Metres; a drop of the same weapon this close to the body counts as already dropped |
-| `SWD.Config.denyCharacters` | [] | Character records that never get a weapon, e.g. `Character.xyz` |
+| `SWD.Config.enabled` | `true` | Master switch |
+| `SWD.Config.debug` | `true` in test builds, `false` in releases | Writes a diagnostic block per downed enemy to `r6\logs\redscript_rCURRENT.log` (lines tagged `[SWD]`) |
+| `SWD.Config.includeNonLethal` | `true` | Also handle knockouts, not only kills |
+| `SWD.Config.resolveDelay` | `1.0` | Seconds to wait before deciding, so vanilla's drop and loot happen first |
+| `SWD.Config.denyCharacters` | `[]` | Character records that never get a weapon, e.g. `Character.xyz` |
 
 ## Development
+
+### Layout
 ```
-game\                  mirrors the Cyberpunk 2077 root; this is exactly what ships
-tools\check.ps1        compile-checks with the game's redscript compiler in %TEMP% (never touches the install)
-tools\deploy.ps1       copies game\ into the install (default F:\SteamLibrary\...\Cyberpunk 2077)
-tools\package.ps1      builds dist\StealthWeaponDrops-<VERSION>.zip  (-Release turns debug off)
-tools\TEST-CHECKLIST.md  in-game test script
+game\                     mirrors the Cyberpunk 2077 root; exactly what ships
+  r6\scripts\StealthWeaponDrops\
+    StealthWeaponDrops.reds   decision logic + game hooks
+    SWDConfig.reds            reads the config.yaml settings
+    SWDLog.reds               diagnostic log formatting
+  r6\tweaks\StealthWeaponDrops\config.yaml
+tools\
+  check.ps1     compile-check with the game's own redscript compiler, in %TEMP% (never touches the install)
+  deploy.ps1    copy game\ into the install (default F:\SteamLibrary\...\Cyberpunk 2077)
+  package.ps1   build dist\StealthWeaponDrops-<VERSION>.zip  (-Release turns debug logging off)
+  TEST-CHECKLIST.md   in-game test script
+VERSION         release version used by package.ps1
 ```
 
-### How it works
-1. `@wrapMethod(NPCPuppet) OnIncapacitated` takes a snapshot of the hand slots and the NPC's state at the moment it goes down. Vanilla calls this once, for death and for defeat.
-2. `@wrapMethod(gameItemDropObject) OnGameAttached` records every weapon that lands in the world. This catches native `DropWeapons()` calls that redscript can't hook.
-3. After `resolveDelay`, `SWDSystem.Resolve` runs the checks above, recomputes Primary (then Secondary) equipment, and gives the weapon to the body with `TransactionSystem.GiveItem`. That is the same way vanilla adds post-death loot.
+### Workflow
+```powershell
+.\tools\check.ps1               # must print COMPILE OK
+.\tools\deploy.ps1              # install into the game, then play
+.\tools\package.ps1 -Release    # zip for distribution
+```
+Run `Get-Help .\tools\<script>.ps1 -Full` for details on each script.
 
-Research references:
-- [CDPR script dump](https://github.com/CDPR-Modding-Documentation/Cyberpunk-Scripts): `transactionSystem.script`, `scriptedPuppet.script` (`DropHeldItems`) and `NPCPuppet.script` (`OnIncapacitated`).
+### Code map (`StealthWeaponDrops.reds`)
+| Piece | Role |
+|---|---|
+| `@wrapMethod(NPCPuppet) OnIncapacitated` | Entry point. Vanilla calls it once per enemy, for a kill or a knockout. Snapshots the hands before vanilla runs, then schedules `Resolve` |
+| `@wrapMethod(ScriptedPuppet) DropItemFromSlot` / `DropWeaponFromSlot` | Records on the enemy (`m_swdLostWeapon`) that it lost a weapon before going down |
+| `SWDSystem.DroppedWeapon` | Question 1: `m_droppedWeapons`, held item now on the ground, `m_swdLostWeapon` |
+| `SWDSystem.WeaponInInventory` | Question 2: any droppable weapon in `TransactionSystem.GetItemList(npc)` |
+| `SWDSystem.Resolve` | Runs the rules, then both questions, then recomputes the loadout (`AIActionTransactionSystem.CalculateEquipmentItems`) and calls `Give` (`TransactionSystem.GiveItem`) |
+
+All state is per enemy (added fields plus the snapshot held by the delay callback). There are no global lists and nothing is written to saves.
+
+### Compiler notes
+- `tools\check.ps1` runs `engine\tools\scc.exe -compile <tmp>\r6\scripts <tmp>\r6\cache\final.redscripts`. `scc` treats the parent of the `-compile` folder as the game's `r6` folder ([source](https://github.com/jac3km4/redscript/blob/master/crates/scc/cli/src/main.rs)), so the script builds a temporary folder laid out like the game.
+- The installed `scc` accepts only one `-compile` folder, and this redscript version has no `continue` statement.
+
+### References
+- [CDPR script dump](https://github.com/CDPR-Modding-Documentation/Cyberpunk-Scripts): `transactionSystem.script` (`CalculateEquipmentItems`), `scriptedPuppet.script` (`DropHeldItems`, `DropItemFromSlot`, `DropWeaponFromSlot`), `NPCPuppet.script` (`OnIncapacitated`), `item.script` (`GetConnectedItemDrop`)
+- [redscript](https://github.com/jac3km4/redscript)

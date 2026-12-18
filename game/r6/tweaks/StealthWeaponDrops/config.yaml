@@ -1,36 +1,45 @@
-# Stealth Weapon Drops - configuration (TweakXL)
-# Edit this file and restart the game; no recompile needed.
+# =============================================================================
+# Stealth Weapon Drops - settings (loaded by TweakXL)
+# =============================================================================
+# Edit a $value and restart the game. No recompile is needed.
+# Read by r6/scripts/StealthWeaponDrops/SWDConfig.reds. A deleted key falls back
+# to the default listed there.
+# If TweakXL rejects this file, the reason is in red4ext/plugins/TweakXL/TweakXL-*.log.
+#
+# Each entry is a TweakDB "flat" (a single named value):
+#   Name:
+#     $type: Bool | Float | array:String
+#     $value: ...
+# =============================================================================
 
-# Verbose per-NPC logging to the redscript log (r6/logs/redscript_rCURRENT.log).
-# Leave true while testing, set false for normal play.
+# Write a diagnostic block per NPC that goes down to r6/logs/redscript_rCURRENT.log
+# (lines tagged [SWD]). Keep it true while testing.
+# `tools\package.ps1 -Release` switches it to false in the zip.
 SWD.Config.debug:
   $type: Bool
   $value: true
 
-# Master switch.
+# Master switch. false = never give weapons (logging still works).
 SWD.Config.enabled:
   $type: Bool
   $value: true
 
-# Include non-lethal takedowns / knockouts (not only kills).
+# Also handle non-lethal takedowns and knockouts. Vanilla drops a held weapon for
+# these too.
 SWD.Config.includeNonLethal:
   $type: Bool
   $value: true
 
-# Seconds to wait after the NPC goes down before deciding, so vanilla drops,
-# loot generation and quest/boss drops have happened first.
+# Seconds between the NPC going down and the decision, so vanilla's own drop and
+# loot generation happen first. Keep it short so the body is still loaded.
 SWD.Config.resolveDelay:
   $type: Float
   $value: 1.0
 
-# A dropped weapon of the same record within this many metres of the body
-# (and dropped within the last few seconds) counts as "already dropped".
-SWD.Config.nearbyDropRadius:
-  $type: Float
-  $value: 6.0
-
-# Character records that must never get a recreated weapon (quest-sensitive NPCs).
-# Example: - Character.some_boss_record
+# Character records that never get a weapon (e.g. quest-sensitive NPCs).
+# Copy names from the "==== NPC down:" log line. Example:
+#   $value:
+#     - Character.some_boss_record
 SWD.Config.denyCharacters:
   $type: array:String
   $value: []
