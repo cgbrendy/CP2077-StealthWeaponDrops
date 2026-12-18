@@ -21,8 +21,12 @@
 //          - It lost a weapon earlier (broken or jammed) through
 //            ScriptedPuppet.DropItemFromSlot / DropWeaponFromSlot, which we
 //            wrap to set a flag on the NPC.
-//     2. Is a droppable weapon in its inventory? Hand slots are part of the
+//     2. Is ITS OWN weapon in its inventory? "Its own" means a weapon from its
+//        computed loadout, primary or secondary. Hand slots are part of the
 //        inventory, so this also covers "still holding it".
+//        Any other weapon is ignored: bodies can hold a random weapon unrelated
+//        to the NPC (seen in testing: a Fanged Axe on a pistol grunt). It is
+//        left in place, so such a body ends up with two weapons.
 //
 //   If both answers are "no", we give the body the weapon it would have drawn.
 //   An NPC's loadout is deterministic:
@@ -174,9 +178,10 @@ public abstract class SWDSystem {
     return false;
   }
 
-  // Question 2: is a droppable weapon in this NPC's inventory? Logs every weapon
-  // it finds, droppable or not. Returns the first droppable one in `found`.
-  public static func WeaponInInventory(npc: ref<NPCPuppet>, out found: TweakDBID) -> Bool {
+  // Question 2: is one of the NPC's own weapons (`own`, from its computed loadout)
+  // in its inventory? Logs every weapon it finds, with own=true/false. Returns the
+  // first match in `found`. Weapons not in `own` never count.
+  public static func OwnWeaponInInventory(npc: ref<NPCPuppet>, own: array<wref<Item_Record>>, out found: TweakDBID) -> Bool {
     let ts = GameInstance.GetTransactionSystem(npc.GetGame());
     let inv: array<wref<gameItemData>>;
     let has = false;
@@ -184,15 +189,23 @@ public abstract class SWDSystem {
     for data in inv {
       if IsDefined(data) && RPGManager.IsItemWeapon(data.GetID()) {
         let id = ItemID.GetTDBID(data.GetID());
-        let droppable = SWDSystem.IsDroppableWeapon(id);
-        SWDLog.D("  inventory weapon: " + SWDLog.ItemData(data) + " droppable=" + ToString(droppable));
-        if droppable && !has {
+        let isOwn = SWDSystem.ContainsRecord(own, id);
+        SWDLog.D("  inventory weapon: " + SWDLog.ItemData(data) + " own=" + ToString(isOwn));
+        if isOwn && !has {
           has = true;
           found = id;
         }
       }
     }
     return has;
+  }
+
+  // True if `records` contains the record with this ID.
+  public static func ContainsRecord(records: array<wref<Item_Record>>, id: TweakDBID) -> Bool {
+    for rec in records {
+      if IsDefined(rec) && rec.GetID() == id { return true; }
+    }
+    return false;
   }
 
   // From one equipment group's computed entries, picks the weapon(s) the NPC
@@ -253,7 +266,7 @@ public abstract class SWDSystem {
 
   // Runs once per incapacitated NPC, resolveDelay seconds after it went down.
   // Everything is logged under one "==== NPC down" header:
-  //   rules -> question 1 -> question 2 -> compute loadout -> give.
+  //   rules -> question 1 -> compute loadout -> question 2 -> give.
   public static func Resolve(npc: ref<NPCPuppet>, snap: ref<SWDSnapshot>) -> Void {
     let game = npc.GetGame();
     let rec = npc.GetRecord();
@@ -284,26 +297,30 @@ public abstract class SWDSystem {
       return;
     }
 
-    // ---- question 2: is a weapon in its inventory? ----
+    // ---- compute the loadout ----
+    // powerLevel -1 = use the NPC's own PowerLevel stat, which is what vanilla
+    // passes, so level-gated pool entries resolve exactly as they would in combat.
+    let primary: array<wref<NPCEquipmentItem_Record>>;
+    let secondary: array<wref<NPCEquipmentItem_Record>>;
+    let primaryWeapons: array<wref<Item_Record>>;
+    let secondaryWeapons: array<wref<Item_Record>>;
+    AIActionTransactionSystem.CalculateEquipmentItems(npc, rec.PrimaryEquipment(), primary, -1);
+    AIActionTransactionSystem.CalculateEquipmentItems(npc, rec.SecondaryEquipment(), secondary, -1);
+    SWDSystem.PickWeapons(primary, "primary", primaryWeapons);
+    SWDSystem.PickWeapons(secondary, "secondary", secondaryWeapons);
+
+    // ---- question 2: is its own weapon (either group) in its inventory? ----
     let found: TweakDBID;
-    if SWDSystem.WeaponInInventory(npc, found) {
-      SWDLog.D("  DECISION: skip (droppable weapon already in inventory: " + SWDLog.Rec(found) + ")");
+    let own = primaryWeapons;
+    for w in secondaryWeapons { ArrayPush(own, w); }
+    if SWDSystem.OwnWeaponInInventory(npc, own, found) {
+      SWDLog.D("  DECISION: skip (its own weapon is already in inventory: " + SWDLog.Rec(found) + ")");
       return;
     }
 
-    // ---- neither: recompute the loadout and give it ----
-    // powerLevel -1 = use the NPC's own PowerLevel stat, which is what vanilla
-    // passes, so level-gated pool entries resolve exactly as they would in combat.
-    let picked: array<wref<Item_Record>>;
-    let primary: array<wref<NPCEquipmentItem_Record>>;
-    AIActionTransactionSystem.CalculateEquipmentItems(npc, rec.PrimaryEquipment(), primary, -1);
-    SWDSystem.PickWeapons(primary, "primary", picked);
-    if ArraySize(picked) == 0 {
-      // Some archetypes keep their only gun in SecondaryEquipment (e.g. melee-primary NPCs).
-      let secondary: array<wref<NPCEquipmentItem_Record>>;
-      AIActionTransactionSystem.CalculateEquipmentItems(npc, rec.SecondaryEquipment(), secondary, -1);
-      SWDSystem.PickWeapons(secondary, "secondary", picked);
-    }
+    // ---- neither: give the primary weapon, or the secondary if there is no
+    // droppable primary ----
+    let picked = ArraySize(primaryWeapons) > 0 ? primaryWeapons : secondaryWeapons;
     if ArraySize(picked) == 0 {
       SWDLog.D("  DECISION: skip (no droppable weapon in Primary/Secondary equipment)");
       return;

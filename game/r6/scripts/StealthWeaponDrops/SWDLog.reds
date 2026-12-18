@@ -11,8 +11,9 @@
 // ONE BLOCK PER NPC THAT GOES DOWN (written by SWDSystem.Resolve)
 //   ==== NPC down: <Character record> | type= rarity= power= | KILLED|NON-LETHAL | stateAtDown= | DropsWeaponOnDeath=
 //     hands at down: R=<item> L=<item>
-//     inventory weapon: <record> q= lvl= tier= iconic= droppable=   (one per weapon found)
-//     primary: <record> equipSlot= onBody= canDrop= tags=[..] -> <verdict>
+//     primary|secondary: <record> equipSlot= onBody= canDrop= tags=[..] -> <verdict>
+//     inventory weapon: <record> q= lvl= tier= iconic= own=   (one per weapon found;
+//                       own=true means it is in the NPC's computed loadout)
 //     <record>: GIVEN to body loot -> <record> q= lvl= tier= iconic=
 //     DECISION: <gave N weapon(s) | skip (<reason>)>
 //

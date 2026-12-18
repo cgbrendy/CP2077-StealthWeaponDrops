@@ -2,7 +2,7 @@
 
 In vanilla, an enemy only drops the weapon it is **holding** when it goes down. If you kill or knock out an unalerted enemy from stealth, it never drew its gun, so there's nothing to loot. Bosses you one-shot before they draw have the same problem.
 
-This mod checks every downed enemy. If it didn't drop a weapon and has no weapon in its inventory, the mod puts the weapon it *would* have drawn into the body's loot.
+This mod checks every downed enemy. If it didn't drop a weapon and doesn't have its own weapon in its inventory, the mod puts the weapon it *would* have drawn into the body's loot.
 
 ## How it decides
 About a second after an enemy is killed or knocked out, the mod asks two questions.
@@ -11,7 +11,7 @@ About a second after an enemy is killed or knocked out, the mod asks two questio
    - vanilla's normal death drop;
    - the weapon it was holding is now on the ground;
    - it lost the weapon earlier, because it broke or was dropped.
-2. **Is a weapon in its inventory?** Weapons held in its hands count as inventory.
+2. **Is its own weapon in its inventory?** That means its primary or secondary weapon. Weapons held in its hands count as inventory. Any other weapon is ignored and left in place, because a body can also hold a random weapon the enemy never used. Such a body ends up with two.
 
 **If both answers are no,** it recomputes the enemy's loadout. That loadout is deterministic: the game seeds it from the enemy's ID, so it's the same weapon it would have drawn in a fight. The mod adds that weapon to the body.
 
@@ -87,8 +87,8 @@ Run `Get-Help .\tools\<script>.ps1 -Full` for details on each script.
 | `@wrapMethod(NPCPuppet) OnIncapacitated` | Entry point. Vanilla calls it once per enemy, for a kill or a knockout. Snapshots the hands before vanilla runs, then schedules `Resolve` |
 | `@wrapMethod(ScriptedPuppet) DropItemFromSlot` / `DropWeaponFromSlot` | Records on the enemy (`m_swdLostWeapon`) that it lost a weapon before going down |
 | `SWDSystem.DroppedWeapon` | Question 1: `m_droppedWeapons`, held item now on the ground, `m_swdLostWeapon` |
-| `SWDSystem.WeaponInInventory` | Question 2: any droppable weapon in `TransactionSystem.GetItemList(npc)` |
-| `SWDSystem.Resolve` | Runs the rules, then both questions, then recomputes the loadout (`AIActionTransactionSystem.CalculateEquipmentItems`) and calls `Give` (`TransactionSystem.GiveItem`) |
+| `SWDSystem.OwnWeaponInInventory` | Question 2: any weapon from the computed loadout in `TransactionSystem.GetItemList(npc)` |
+| `SWDSystem.Resolve` | Runs the rules and question 1, recomputes the loadout (`AIActionTransactionSystem.CalculateEquipmentItems`), asks question 2, then calls `Give` (`TransactionSystem.GiveItem`) |
 
 All state is per enemy (added fields plus the snapshot held by the delay callback). There are no global lists and nothing is written to saves.
 
