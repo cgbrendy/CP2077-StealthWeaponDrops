@@ -1,13 +1,13 @@
 # Stealth Weapon Drops (Cyberpunk 2077)
 
-In vanilla, an enemy only drops the weapon it is **holding** when it goes down. If you kill or knock out an unalerted enemy from stealth, it never drew its gun, so there's nothing to loot. Bosses you one-shot before they draw have the same problem.
+In vanilla, an enemy only drops the weapon it is **holding** when it goes down. If you kill or knock out an unalerted enemy from stealth, it usually isn't holding its gun and doesn't have it in its inventory either, so there's nothing to loot. Bosses you one-shot before they draw have the same problem.
 
 This mod checks every downed enemy. If it didn't drop a weapon and doesn't have its own, the mod has the game give it one, so you can loot it from the body.
 
 ## How it decides
 The game already has functions that equip living enemies. About a second after an enemy is killed or knocked out, the mod uses them on the body:
 
-1. **Did it drop its weapon?** If so, stop. This covers the normal death drop, a held weapon that is now on the ground, and a weapon it lost earlier in the fight.
+1. **Did it drop its weapon?** If so, stop. This covers a held weapon that is now on the ground (ordinary kills), the game's own "dropped" flag (set when you grapple an enemy), and a weapon it lost earlier in the fight.
 2. **Does it already have its primary weapon?** If so, stop. (`HasEquipment`)
 3. **Give it its primary weapon.** (`AddRecordEquipment`)
 
@@ -87,7 +87,7 @@ Run `Get-Help .\tools\<script>.ps1 -Full` for details on each script.
 |---|---|
 | `@wrapMethod(NPCPuppet) OnIncapacitated` | Entry point. Vanilla calls it once per enemy, for a kill or a knockout. Snapshots the hands before vanilla runs, then schedules `Resolve` |
 | `@wrapMethod(ScriptedPuppet) DropItemFromSlot` / `DropWeaponFromSlot` | Records on the enemy (`m_swdLostWeapon`) that it lost a weapon before going down |
-| `SWDSystem.DroppedWeapon` | Question 1: `m_droppedWeapons`, held item now on the ground, `m_swdLostWeapon` |
+| `SWDSystem.DroppedWeapon` | Question 1: held item now on the ground (ordinary kills), `m_droppedWeapons` (grapples, set by `DropHeldItems`), `m_swdLostWeapon` |
 | `SWDSystem.CanGivePrimary` | Safety check on the primary set, because `AddRecordEquipment` gives all of it |
 | `SWDSystem.Resolve` | Runs the rules and question 1, then vanilla's `HasEquipment` and `AddRecordEquipment` |
 

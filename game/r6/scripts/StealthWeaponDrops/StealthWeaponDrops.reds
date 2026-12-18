@@ -3,9 +3,15 @@
 // =============================================================================
 //
 // PROBLEM
-//   Vanilla only drops the weapon an NPC is holding when it goes down
-//   (ScriptedPuppet.DropHeldItems). An unalerted NPC taken out from stealth never
-//   drew its weapon, so there is nothing to loot.
+//   Vanilla only drops the weapon an NPC is holding when it goes down. An unalerted
+//   NPC usually holds nothing, and in testing it didn't have its primary weapon in
+//   its inventory either, so there is nothing to loot.
+//
+//   Two vanilla paths drop a held weapon:
+//     - Grapples: the Grappled status effect has the DropHeldItems tag, which calls
+//       ScriptedPuppet.DropHeldItems and sets m_droppedWeapons.
+//     - Ordinary kills: no script for this was found, so it is probably native code.
+//       In testing the weapon ended up on the ground without m_droppedWeapons set.
 //
 // APPROACH
 //   Vanilla equips living NPCs with an AI task (AddWeapon, aiCoreTasks.script):
@@ -116,7 +122,7 @@ public abstract class SWDSystem {
 
   // Did this NPC drop or lose its weapon? `why` is for the log.
   public static func DroppedWeapon(npc: ref<NPCPuppet>, snap: ref<SWDSnapshot>, out why: String) -> Bool {
-    if npc.SWD_DroppedWeapons() { why = "vanilla death/knockout drop"; return true; }
+    if npc.SWD_DroppedWeapons() { why = "vanilla DropHeldItems, e.g. a grapple"; return true; }
     if snap.HeldItemWasDropped() { why = "the weapon it was holding is on the ground"; return true; }
     if npc.m_swdLostWeapon { why = "lost its weapon before going down"; return true; }
     return false;
@@ -208,7 +214,8 @@ public let m_swdQueued: Bool;
 @addField(ScriptedPuppet)
 public let m_swdLostWeapon: Bool;
 
-// Accessor for the private flag vanilla sets when DropHeldItems dropped a weapon.
+// Accessor for the private flag vanilla sets when DropHeldItems (grapples) dropped
+// a weapon. Ordinary kills don't set it; SWDSnapshot.HeldItemWasDropped covers those.
 @addMethod(ScriptedPuppet)
 public func SWD_DroppedWeapons() -> Bool {
   return this.m_droppedWeapons;
