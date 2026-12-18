@@ -12,8 +12,9 @@
 #     $value: ...
 # =============================================================================
 
-# Write a diagnostic block per NPC that goes down to r6/logs/redscript_rCURRENT.log
-# (lines tagged [SWD]). Keep it true while testing.
+# Write a diagnostic block per NPC that goes down (lines tagged [SWD]). With Cyber
+# Engine Tweaks they go to bin/x64/plugins/cyber_engine_tweaks/gamelog.log.
+# Keep it true while testing.
 # `tools\package.ps1 -Release` switches it to false in the zip.
 SWD.Config.debug:
   $type: Bool

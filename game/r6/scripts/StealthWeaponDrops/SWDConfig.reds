@@ -14,7 +14,7 @@ module StealthWeaponDrops
 public abstract class SWDConfig {
 
   // SWD.Config.debug (default false): write a diagnostic block per NPC to the
-  // redscript log (see SWDLog.reds).
+  // log (see SWDLog.reds).
   public static func Debug() -> Bool {
     return TweakDBInterface.GetBool(t"SWD.Config.debug", false);
   }

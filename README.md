@@ -2,23 +2,21 @@
 
 In vanilla, an enemy only drops the weapon it is **holding** when it goes down. If you kill or knock out an unalerted enemy from stealth, it never drew its gun, so there's nothing to loot. Bosses you one-shot before they draw have the same problem.
 
-This mod checks every downed enemy. If it didn't drop a weapon and doesn't have its own weapon in its inventory, the mod puts the weapon it *would* have drawn into the body's loot.
+This mod checks every downed enemy. If it didn't drop a weapon and doesn't have its own, the mod has the game give it one, so you can loot it from the body.
 
 ## How it decides
-About a second after an enemy is killed or knocked out, the mod asks two questions.
+The game already has functions that equip living enemies. About a second after an enemy is killed or knocked out, the mod uses them on the body:
 
-1. **Did it drop its weapon?** Yes if any of these happened:
-   - vanilla's normal death drop;
-   - the weapon it was holding is now on the ground;
-   - it lost the weapon earlier, because it broke or was dropped.
-2. **Is its own weapon in its inventory?** That means its primary or secondary weapon. Weapons held in its hands count as inventory. Any other weapon is ignored and left in place, because a body can also hold a random weapon the enemy never used. Such a body ends up with two.
+1. **Did it drop its weapon?** If so, stop. This covers the normal death drop, a held weapon that is now on the ground, and a weapon it lost earlier in the fight.
+2. **Does it already have its primary weapon?** If so, stop. (`HasEquipment`)
+3. **Give it its primary weapon.** (`AddRecordEquipment`)
 
-**If both answers are no,** it recomputes the enemy's loadout. That loadout is deterministic: the game seeds it from the enemy's ID, so it's the same weapon it would have drawn in a fight. The mod adds that weapon to the body.
+The game picks the weapon, seeded by the enemy's ID, so it's the one the enemy would have drawn in a fight. Some bodies also hold a random weapon that the enemy never used. The mod leaves it there, so those bodies have two.
 
 **It never gives a weapon when:**
-- the enemy's record says it never drops a weapon (`DropsWeaponOnDeath = false`, e.g. civilians);
-- the weapon is a quest, grenade, cyberware or fist item, or hidden from the UI;
-- it's an iconic you already own;
+- the enemy's record says it never drops one (`DropsWeaponOnDeath = false`, e.g. civilians);
+- its primary set has no lootable weapon, or includes a quest item, grenade, fists or arm cyberware;
+- its primary set includes an iconic you already own;
 - the enemy is on the deny list.
 
 ## Requirements
@@ -50,10 +48,13 @@ Edit `r6\tweaks\StealthWeaponDrops\config.yaml`, then restart the game.
 | Key | Default | Meaning |
 |---|---|---|
 | `SWD.Config.enabled` | `true` | Master switch |
-| `SWD.Config.debug` | `true` in test builds, `false` in releases | Writes a diagnostic block per downed enemy to `r6\logs\redscript_rCURRENT.log` (lines tagged `[SWD]`) |
+| `SWD.Config.debug` | `true` in test builds, `false` in releases | Writes a diagnostic block per downed enemy (lines tagged `[SWD]`). See [Log file](#log-file) |
 | `SWD.Config.includeNonLethal` | `true` | Also handle knockouts, not only kills |
 | `SWD.Config.resolveDelay` | `1.0` | Seconds to wait before deciding, so vanilla's drop and loot happen first |
 | `SWD.Config.denyCharacters` | `[]` | Character records that never get a weapon, e.g. `Character.xyz` |
+
+### Log file
+With Cyber Engine Tweaks installed, the mod's log lines go to `bin\x64\plugins\cyber_engine_tweaks\gamelog.log`. Cyber Engine Tweaks isn't required by the mod; where the lines go without it hasn't been checked. `r6\logs\redscript_rCURRENT.log` holds only script compile results.
 
 ## Development
 
@@ -87,8 +88,8 @@ Run `Get-Help .\tools\<script>.ps1 -Full` for details on each script.
 | `@wrapMethod(NPCPuppet) OnIncapacitated` | Entry point. Vanilla calls it once per enemy, for a kill or a knockout. Snapshots the hands before vanilla runs, then schedules `Resolve` |
 | `@wrapMethod(ScriptedPuppet) DropItemFromSlot` / `DropWeaponFromSlot` | Records on the enemy (`m_swdLostWeapon`) that it lost a weapon before going down |
 | `SWDSystem.DroppedWeapon` | Question 1: `m_droppedWeapons`, held item now on the ground, `m_swdLostWeapon` |
-| `SWDSystem.OwnWeaponInInventory` | Question 2: any weapon from the computed loadout in `TransactionSystem.GetItemList(npc)` |
-| `SWDSystem.Resolve` | Runs the rules and question 1, recomputes the loadout (`AIActionTransactionSystem.CalculateEquipmentItems`), asks question 2, then calls `Give` (`TransactionSystem.GiveItem`) |
+| `SWDSystem.CanGivePrimary` | Safety check on the primary set, because `AddRecordEquipment` gives all of it |
+| `SWDSystem.Resolve` | Runs the rules and question 1, then vanilla's `HasEquipment` and `AddRecordEquipment` |
 
 All state is per enemy (added fields plus the snapshot held by the delay callback). There are no global lists and nothing is written to saves.
 
@@ -97,5 +98,5 @@ All state is per enemy (added fields plus the snapshot held by the delay callbac
 - The installed `scc` accepts only one `-compile` folder, and this redscript version has no `continue` statement.
 
 ### References
-- [CDPR script dump](https://github.com/CDPR-Modding-Documentation/Cyberpunk-Scripts): `transactionSystem.script` (`CalculateEquipmentItems`), `scriptedPuppet.script` (`DropHeldItems`, `DropItemFromSlot`, `DropWeaponFromSlot`), `NPCPuppet.script` (`OnIncapacitated`), `item.script` (`GetConnectedItemDrop`)
+- [CDPR script dump](https://github.com/CDPR-Modding-Documentation/Cyberpunk-Scripts): `aiCoreTasks.script` (`AddWeapon`, the vanilla task this mod mirrors), `transactionSystem.script` (`CalculateEquipmentItems`), `scriptedPuppet.script` (`HasEquipment`, `AddRecordEquipment`, `DropHeldItems`, `DropItemFromSlot`, `DropWeaponFromSlot`), `NPCPuppet.script` (`OnIncapacitated`), `item.script` (`GetConnectedItemDrop`)
 - [redscript](https://github.com/jac3km4/redscript)

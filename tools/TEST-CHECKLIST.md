@@ -8,7 +8,7 @@
 ## Tests
 For each test, note:
 - which enemy it was (gang or faction, roughly where);
-- the **weapon name and tier you see in the body's loot**;
+- the **weapons you see in the body's loot**;
 - anything lying on the ground next to the body.
 
 | # | Test | Expected |
@@ -21,13 +21,15 @@ For each test, note:
 | 6 | One-shot a **boss or named enemy** from stealth, ideally one with a known iconic | Exactly one iconic, never two |
 | 7 | **Reload** before test 1 and repeat it on the same enemy | Same weapon both times |
 | 8 | **Mech or drone** | Ignored (no log block) |
+| 9 | Stealth-kill a **dual-wielder** (two pistols) | One normal pistol you can loot, and no broken or leftover second one |
 
 ## After playing
-Quit the game and send me your notes. I'll read `r6\logs\redscript_rCURRENT.log` from the install. If I can't open it, paste the `[SWD]` lines.
+Quit the game and send me your notes. I'll read `bin\x64\plugins\cyber_engine_tweaks\gamelog.log` from the install. If I can't open it, paste the `[SWD]` lines.
 
 ## What the log tells us
 Each downed enemy gets one block. It starts with `==== NPC down:` and ends with `DECISION:`.
 
-- **`inventory weapon: ... own=`.** `own=false` is a random weapon the enemy never used; the mod ignores it and still gives the enemy's own weapon. `own=true` means its own weapon was already there, so the mod skips.
-- **The `GIVEN ... q= lvl= tier=` line compared with the tier you saw.** Shows whether the weapons we create have the right quality and level compared with vanilla drops.
-- **`DECISION: skip (dropped: ...)`.** Which drop signal fired. Check that it matches what you saw.
+- **`DECISION: gave ...`.** The weapon should be in the body's loot. Dual-wielders list two items; the `Left_Hand` one is hidden.
+- **`DECISION: FAILED to give ...`.** The game didn't add the weapon. Tell me which enemy it was.
+- **`DECISION: skip (already has ...)`.** The enemy's own weapon was already on the body, so it should be lootable. Check that it was.
+- **`DECISION: skip (dropped: ...)`.** Check that you saw the weapon on the ground.
