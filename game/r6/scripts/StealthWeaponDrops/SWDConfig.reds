@@ -31,12 +31,6 @@ public abstract class SWDConfig {
     return TweakDBInterface.GetBool(t"SWD.Config.includeNonLethal", true);
   }
 
-  // SWD.Config.resolveDelay (default 1.0 s of sim time): wait between the NPC
-  // going down and the decision, so vanilla's drop and loot generation happen first.
-  public static func ResolveDelay() -> Float {
-    return TweakDBInterface.GetFloat(t"SWD.Config.resolveDelay", 1.0);
-  }
-
   // SWD.Config.denyCharacters (default empty): Character record names, e.g.
   // "Character.foo", that never get a weapon. Use it for quest-sensitive NPCs.
   // Each name is turned into a TweakDBID and compared with the NPC's record ID.

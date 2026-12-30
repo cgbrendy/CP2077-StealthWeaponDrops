@@ -31,12 +31,6 @@ SWD.Config.includeNonLethal:
   $type: Bool
   $value: true
 
-# Seconds between the NPC going down and the decision, so vanilla's own drop and
-# loot generation happen first. Keep it short so the body is still loaded.
-SWD.Config.resolveDelay:
-  $type: Float
-  $value: 1.0
-
 # Character records that never get a weapon (e.g. quest-sensitive NPCs).
 # Copy names from the "==== NPC down:" log line. Example:
 #   $value:

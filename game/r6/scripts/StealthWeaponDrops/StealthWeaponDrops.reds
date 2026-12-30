@@ -4,27 +4,37 @@
 //
 // PROBLEM
 //   Vanilla only drops the weapon an NPC is holding when it goes down. An unalerted
-//   NPC usually holds nothing, and in testing it didn't have its primary weapon in
-//   its inventory either, so there is nothing to loot.
+//   NPC usually holds nothing: it either has no weapon yet, or has put it away. When
+//   the NPC goes down, vanilla builds the body's loot and deletes any weapon it had
+//   put away, so there is nothing to loot.
 //
 //   Two vanilla paths drop a held weapon:
 //     - Grapples: the Grappled status effect has the DropHeldItems tag, which calls
 //       ScriptedPuppet.DropHeldItems and sets m_droppedWeapons.
-//     - Ordinary kills: no script for this was found, so it is probably native code.
-//       In testing the weapon ended up on the ground without m_droppedWeapons set.
+//     - Ordinary takedowns: native code, called from OnIncapacitated.
 //
 // APPROACH
-//   Vanilla equips living NPCs with an AI task (AddWeapon, aiCoreTasks.script):
-//     if !HasEquipment(x) && !IsDead() { AddRecordEquipment(x, powerLevel); }
-//   It refuses to run on dead NPCs, so about a second after an NPC goes down we
-//   call the same two functions ourselves:
+//   Listeners only: no timers and no polling. Everything happens inside vanilla's
+//   OnIncapacitated, which runs when an NPC is killed or knocked out:
 //
-//     1. Did it drop its weapon? (SWDSystem.DroppedWeapon)        yes -> stop
-//     2. Does it have its primary weapon? (HasEquipment)          yes -> stop
-//     3. Give it its primary weapon (AddRecordEquipment)
+//     Before vanilla's code (SWDSnapshot.Take): was the NPC unalerted, was it holding
+//     a weapon, and had it already lost one?
+//     Vanilla's code runs. It drops a held weapon and builds the body's loot. In
+//     testing the loot was complete by the time it returned.
+//     After vanilla's code (SWDSystem.Resolve):
+//       1. Not unalerted                                         -> stop
+//       2. Dropped or lost its weapon                            -> stop
+//       3. Body already has its primary weapon (HasEquipment)    -> stop
+//       4. Give it its primary weapon (AddRecordEquipment)
+//       5. Roll the weapon's rarity (RetroRescaleNonIconicWeapons)
 //
-//   The game picks the weapon (seeded by the NPC's EntityID, so it is the one the
-//   NPC would have drawn) and creates it. We never choose or build an item.
+//   Steps 3 and 4 are what vanilla's AddWeapon AI task does for living NPCs. The game
+//   picks the weapon (seeded by the NPC's EntityID, so it is the one the NPC would
+//   have drawn) and creates it. We never choose or build an item.
+//
+//   Step 5 is needed because a weapon created this way has no LootLevel, so it turns
+//   Common when the player picks it up. RetroRescaleNonIconicWeapons is the game's own
+//   fix for such weapons: a random share of the player's level, then a rarity roll.
 //
 // SAFETY CHECKS
 //   - DropsWeaponOnDeath = false on the Character record -> do nothing. Vanilla
@@ -38,6 +48,7 @@
 //   scripts/cyberpunk/puppet/scriptedPuppet.script  HasEquipment, AddRecordEquipment,
 //                                                   DropHeldItems, DropItemFromSlot,
 //                                                   DropWeaponFromSlot
+//   scripts/cyberpunk/player/player.script          RetroRescaleNonIconicWeapons
 //   scripts/core/systems/transactionSystem.script   CalculateEquipmentItems
 //   scripts/cyberpunk/NPC/NPCPuppet.script          OnIncapacitated
 //
@@ -45,13 +56,18 @@
 // =============================================================================
 module StealthWeaponDrops
 
-// What the NPC held the instant it went down, taken before vanilla's
-// OnIncapacitated runs, so we can later ask whether it ended up on the ground.
+// What we need to know about an NPC from before vanilla's OnIncapacitated runs, because
+// that function drops or deletes its weapons.
 public class SWDSnapshot {
   public let rightItem: wref<ItemObject>;
   public let leftItem: wref<ItemObject>;
-  // Relaxed / Alerted / Combat ... Only used in the log.
+  // Relaxed / Alerted / Combat ... Relaxed means unalerted.
   public let highLevelState: gamedataNPCHighLevelState;
+  // Holding a lootable weapon. Vanilla drops it.
+  public let holdingWeapon: Bool;
+  // Held a weapon earlier that is no longer in its inventory, so it was dropped. A
+  // weapon that was only put away is still in the inventory at this point.
+  public let heldWeaponGone: Bool;
 
   public static func Take(npc: ref<NPCPuppet>) -> ref<SWDSnapshot> {
     let s = new SWDSnapshot();
@@ -59,41 +75,15 @@ public class SWDSnapshot {
     s.rightItem = ts.GetItemInSlot(npc, t"AttachmentSlots.WeaponRight");
     s.leftItem = ts.GetItemInSlot(npc, t"AttachmentSlots.WeaponLeft");
     s.highLevelState = npc.GetHighLevelStateFromBlackboard();
+    s.holdingWeapon = SWDSystem.IsLootableItem(s.rightItem) || SWDSystem.IsLootableItem(s.leftItem);
+    s.heldWeaponGone = ItemID.IsValid(npc.m_swdHeldWeapon) && !ts.HasItem(npc, npc.m_swdHeldWeapon);
     return s;
-  }
-
-  // True if either held item has become a pickup on the ground.
-  public func HeldItemWasDropped() -> Bool {
-    return (IsDefined(this.rightItem) && IsDefined(this.rightItem.GetConnectedItemDrop()))
-      || (IsDefined(this.leftItem) && IsDefined(this.leftItem.GetConnectedItemDrop()));
-  }
-}
-
-// Runs SWDSystem.Resolve after the delay. The NPC is held weakly: if the body
-// despawned in the meantime, nothing happens.
-public class SWDResolveCallback extends DelayCallback {
-  public let npc: wref<NPCPuppet>;
-  public let snap: ref<SWDSnapshot>;
-
-  public func Call() -> Void {
-    if IsDefined(this.npc) {
-      SWDSystem.Resolve(this.npc, this.snap);
-    }
   }
 }
 
 // Decision logic. All static: state lives on the NPC (@addField below) and in the
-// snapshot. Nothing is global and nothing is written to the save.
+// snapshot. Nothing is global. A weapon's rarity is saved with it, as in vanilla.
 public abstract class SWDSystem {
-
-  // Runs Resolve after SWD.Config.resolveDelay seconds, so vanilla's own drop and
-  // loot generation happen first.
-  public static func Schedule(npc: ref<NPCPuppet>, snap: ref<SWDSnapshot>) -> Void {
-    let cb = new SWDResolveCallback();
-    cb.npc = npc;
-    cb.snap = snap;
-    GameInstance.GetDelaySystem(npc.GetGame()).DelayCallback(cb, SWDConfig.ResolveDelay(), false);
-  }
 
   // Items that must never end up in loot: quest items, grenades, fists and arm
   // cyberware (Gorilla Arms, Mantis Blades, Monowire, Projectile Launch System).
@@ -120,11 +110,18 @@ public abstract class SWDSystem {
       && !SWDSystem.IsForbidden(rec);
   }
 
+  // The same check for an item in an NPC's hand. False for an empty hand.
+  public static func IsLootableItem(item: wref<ItemObject>) -> Bool {
+    return IsDefined(item)
+      && SWDSystem.IsLootableWeapon(TweakDBInterface.GetItemRecord(ItemID.GetTDBID(item.GetItemID())));
+  }
+
   // Did this NPC drop or lose its weapon? `why` is for the log.
   public static func DroppedWeapon(npc: ref<NPCPuppet>, snap: ref<SWDSnapshot>, out why: String) -> Bool {
     if npc.SWD_DroppedWeapons() { why = "vanilla DropHeldItems, e.g. a grapple"; return true; }
-    if snap.HeldItemWasDropped() { why = "the weapon it was holding is on the ground"; return true; }
+    if snap.holdingWeapon { why = "was holding a weapon, which vanilla drops"; return true; }
     if npc.m_swdLostWeapon { why = "lost its weapon before going down"; return true; }
+    if snap.heldWeaponGone { why = "dropped the weapon it held earlier"; return true; }
     return false;
   }
 
@@ -158,23 +155,38 @@ public abstract class SWDSystem {
     return lootable;
   }
 
-  // Runs once per downed NPC. Logs one block: header, hands, decision.
+  // Rolls the rarity of the weapon(s) we just gave, using the function vanilla uses for
+  // weapons without a LootLevel. Like vanilla's own loop (PlayerPuppet.
+  // OnRescaleNonIconicWeaponsEvent), it is called for every non-iconic weapon. The
+  // function itself skips those that already have a level, such as random loot.
+  public static func RollRarity(npc: ref<NPCPuppet>) -> Void {
+    let items: array<wref<gameItemData>>;
+    let player = GetPlayer(npc.GetGame());
+    if !IsDefined(player) { return; }
+    GameInstance.GetTransactionSystem(npc.GetGame()).GetItemList(npc, items);
+    for data in items {
+      if IsDefined(data) && !RPGManager.IsItemIconic(data) && RPGManager.IsItemWeapon(data.GetID()) {
+        player.RetroRescaleNonIconicWeapons(data);
+      }
+    }
+  }
+
+  // Runs once per downed NPC, right after vanilla's takedown code.
   public static func Resolve(npc: ref<NPCPuppet>, snap: ref<SWDSnapshot>) -> Void {
     let rec = npc.GetRecord();
     if !IsDefined(rec) { return; }
     let recID = npc.GetRecordID();
     let isDead = npc.IsDead();   // false = knocked out
 
-    SWDLog.D("==== NPC down: " + SWDLog.Rec(recID)
-      + " | " + (isDead ? "KILLED" : "NON-LETHAL")
-      + " | stateAtDown=" + SWDLog.State(snap.highLevelState)
-      + " | DropsWeaponOnDeath=" + ToString(rec.DropsWeaponOnDeath()));
-    SWDLog.D("  hands at down: R=" + SWDLog.Item(snap.rightItem) + " L=" + SWDLog.Item(snap.leftItem));
-
     if !SWDConfig.Enabled() { SWDLog.D("  DECISION: skip (mod disabled)"); return; }
     if !isDead && !SWDConfig.IncludeNonLethal() { SWDLog.D("  DECISION: skip (non-lethal disabled)"); return; }
     if SWDConfig.IsDenied(recID) { SWDLog.D("  DECISION: skip (on deny list)"); return; }
     if !rec.DropsWeaponOnDeath() { SWDLog.D("  DECISION: skip (DropsWeaponOnDeath=false)"); return; }
+
+    if NotEquals(snap.highLevelState, gamedataNPCHighLevelState.Relaxed) {
+      SWDLog.D("  DECISION: skip (not unalerted: " + SWDLog.State(snap.highLevelState) + ")");
+      return;
+    }
 
     let why: String;
     if SWDSystem.DroppedWeapon(npc, snap, why) {
@@ -196,9 +208,11 @@ public abstract class SWDSystem {
     // level-gated weapons can be picked; leaving it out would mean level 0.
     let power = GameInstance.GetStatsSystem(npc.GetGame()).GetStatValue(Cast<StatsObjectID>(npc.GetEntityID()), gamedataStatType.PowerLevel);
     npc.AddRecordEquipment(EquipmentPriority.Primary, Cast<Int32>(power));
+    SWDSystem.RollRarity(npc);
     // Refresh the body's loot highlight for the new item.
     ScriptedPuppet.EvaluateLootQuality(npc);
     SWDLog.D("  DECISION: " + (npc.HasEquipment(EquipmentPriority.Primary) ? "gave " : "FAILED to give ") + names);
+    SWDLog.Contents(npc, "body after mod", true);
   }
 }
 
@@ -206,16 +220,20 @@ public abstract class SWDSystem {
 // Hooks into game classes
 // =============================================================================
 
-// Set once a resolve is scheduled, so we never act twice on the same NPC.
+// Set when an NPC goes down, so we never act twice on the same one.
 @addField(NPCPuppet)
-public let m_swdQueued: Bool;
+public let m_swdHandled: Bool;
 
 // Set when the NPC loses its weapon before going down (broken or dropped).
 @addField(ScriptedPuppet)
 public let m_swdLostWeapon: Bool;
 
+// The last lootable weapon this NPC held in either hand.
+@addField(NPCPuppet)
+public let m_swdHeldWeapon: ItemID;
+
 // Accessor for the private flag vanilla sets when DropHeldItems (grapples) dropped
-// a weapon. Ordinary kills don't set it; SWDSnapshot.HeldItemWasDropped covers those.
+// a weapon. Ordinary kills don't set it; SWDSnapshot.holdingWeapon covers those.
 @addMethod(ScriptedPuppet)
 public func SWD_DroppedWeapons() -> Bool {
   return this.m_droppedWeapons;
@@ -226,8 +244,7 @@ public func SWD_DroppedWeapons() -> Bool {
 public func SWD_MarkLostWeapon(obj: wref<GameObject>, slot: TweakDBID) -> Void {
   let puppet = obj as ScriptedPuppet;
   if !IsDefined(puppet) { return; }
-  let item = GameInstance.GetTransactionSystem(puppet.GetGame()).GetItemInSlot(puppet, slot);
-  if IsDefined(item) && SWDSystem.IsLootableWeapon(TweakDBInterface.GetItemRecord(ItemID.GetTDBID(item.GetItemID()))) {
+  if SWDSystem.IsLootableItem(GameInstance.GetTransactionSystem(puppet.GetGame()).GetItemInSlot(puppet, slot)) {
     puppet.m_swdLostWeapon = true;
   }
 }
@@ -246,20 +263,33 @@ public static func DropWeaponFromSlot(obj: wref<GameObject>, slot: TweakDBID) ->
   wrappedMethod(obj, slot);
 }
 
-// Entry point: an NPC was killed or knocked out. IsIncapacitated() is still false
-// on the first call because vanilla sets it inside this function. Only humans and
-// androids that aren't crowd NPCs are tracked.
+// Remembers the weapon an NPC draws or spawns with. Vanilla behaviour is unchanged.
+@wrapMethod(NPCPuppet)
+protected cb func OnItemAddedToSlot(evt: ref<ItemAddedToSlot>) -> Bool {
+  let slot = evt.GetSlotID();
+  if (slot == t"AttachmentSlots.WeaponRight" || slot == t"AttachmentSlots.WeaponLeft")
+    && SWDSystem.IsLootableWeapon(TweakDBInterface.GetItemRecord(ItemID.GetTDBID(evt.GetItemID()))) {
+    this.m_swdHeldWeapon = evt.GetItemID();
+  }
+  return wrappedMethod(evt);
+}
+
+// Entry point: an NPC was killed or knocked out. IsIncapacitated() is still false on
+// the first call because vanilla sets it inside this function; for bodies loaded from a
+// save it is already true. Only humans and androids that aren't crowd NPCs are tracked,
+// and corpses that were placed in the world are ignored.
 @wrapMethod(NPCPuppet)
 protected func OnIncapacitated() -> Void {
-  let track = !this.IsIncapacitated() && !this.m_swdQueued && !this.IsCrowd()
+  let track = !this.IsIncapacitated() && !this.WasIncapacitatedOnAttach() && !this.m_swdHandled && !this.IsCrowd()
     && (Equals(this.GetNPCType(), gamedataNPCType.Human) || Equals(this.GetNPCType(), gamedataNPCType.Android));
-  let snap: ref<SWDSnapshot>;
-  if track {
-    snap = SWDSnapshot.Take(this);
+  if !track {
+    wrappedMethod();
+    return;
   }
+  this.m_swdHandled = true;
+  let snap = SWDSnapshot.Take(this);
+  SWDLog.Before(this, snap);
   wrappedMethod();
-  if track {
-    this.m_swdQueued = true;
-    SWDSystem.Schedule(this, snap);
-  }
+  SWDLog.After(this, snap);
+  SWDSystem.Resolve(this, snap);
 }
